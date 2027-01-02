@@ -2016,7 +2016,7 @@ async function offline() {
   try {
     const had = !!sw.controller, r = await sw.register('sw.js', { updateViaCache: 'none' });
     sw.ready.then(() => { offlineReady = true; if (booted) redraw(); });
-    const offer = w => { if (had && w) toast('A new version of Hisab is ready', () => { going = true; mine.persist(true); w.postMessage('go'); }, 'Update', 20000); };
+    const offer = w => { if (had && w) toast('A new version of Hisab is ready', () => { mine.persist(true); if (/^activat/.test(w.state)) return location.reload(); going = true; w.postMessage('go'); }, 'Update', 20000); };
     if (r.waiting) offer(r.waiting); r.addEventListener('updatefound', () => { const w = r.installing; w?.addEventListener('statechange', () => w.state === 'installed' && offer(w)); });
     sw.addEventListener('controllerchange', () => { if (going) location.reload(); });
     let last = Date.now(); document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - last > 36e5) { last = Date.now(); r.update().catch(() => { }); } });
@@ -2033,12 +2033,16 @@ async function localBoot(start) {
 // ===== js/main.js =====
 // Start-up: show what this phone already has at once, then connect to the cloud copy.
 let booted = false;
+// A forgotten passcode is cleared once per phone when this date changes. A passcode set afterwards stays.
+const PIN_RESET = '2027-01-02', pinCleared = !!LS.get('hisab:pin') && LS.get('hisab:pinreset') !== PIN_RESET;
+if (pinCleared) { LS.del('hisab:pin'); LS.del('hisab:face'); }
+LS.set('hisab:pinreset', PIN_RESET);
 const isNew = () => !items('accounts').length && !allTx().length;
 function changed(quiet) { if (!mine.mem || quiet) snapWorth(); render(); checkBadges(); openSheets.forEach(s => s.refresh?.()); }
 window.onSync = () => { if (nav.stack.at(-1)?.[0] === 'settings') redraw(); };
 function start(was) {
   if (was?.tab) Object.assign(nav, { tab: was.tab, plan: was.plan || 'budgets', per: was.per || 'm', stack: was.stack || [] }); if (was?.demo) { real_ = mine; mine = demoStore(); } if (was?.chat) chat.turns = was.chat; if (was?.ask) chat.draft = was.ask;
-  const go1 = () => { if (!booted) { booted = true; const n = mine.mem ? 0 : runAuto(); render(); lock(); setTimeout(refreshLive, 900); if (n) toast(`${n} repeating entr${n > 1 ? 'ies' : 'y'} added`); (was?.sheets || []).forEach(s => { try { openS(s.name, s.arg, s.state || undefined); } catch { } }); } else redraw(); };
+  const go1 = () => { if (!booted) { booted = true; const n = mine.mem ? 0 : runAuto(); render(); lock(); setTimeout(refreshLive, 900); if (pinCleared) toast('Your passcode was removed', () => push('settings'), 'Set a new one', 12000); else if (n) toast(`${n} repeating entr${n > 1 ? 'ies' : 'y'} added`); (was?.sheets || []).forEach(s => { try { openS(s.name, s.arg, s.state || undefined); } catch { } }); } else redraw(); };
   if (!mine.empty || !window.claude || mine.mem) go1(); else setTimeout(go1, 12000); // a new phone waits for the cloud before offering a fresh start
   connect(ch => {
     if (mine.settled || !mine.empty || mine.state === 'offline' || mine.mem) go1();
